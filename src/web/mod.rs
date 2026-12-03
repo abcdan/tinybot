@@ -9,7 +9,7 @@ use crate::App;
 use accounts::import_codex;
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Query},
+    extract::Query,
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{Html, Response},
@@ -18,7 +18,9 @@ use laravel::{
     container::Inject,
     http::{
         IntoResponse,
-        middleware::{ConvertEmptyStringsToNull, SpoofMethods, TrimStrings},
+        middleware::{
+            ConvertEmptyStringsToNull, LimitBody, LimitUploads, SpoofMethods, TrimStrings,
+        },
     },
 };
 pub(crate) use mini::chief_operation;
@@ -34,12 +36,16 @@ pub async fn router(app: Arc<App>) -> anyhow::Result<Router> {
         .to_owned();
     let application = laravel::Application::configure()
         .with_env("APP_URL", app.origin.clone())
+        .with_config(|config, _| config.cors.paths.clear())
         .with_middleware(move |middleware, _| {
             // Keep the method and signed input exactly as submitted.
             middleware
                 .remove::<SpoofMethods>()
                 .remove::<TrimStrings>()
                 .remove::<ConvertEmptyStringsToNull>();
+            middleware
+                .append(LimitBody::bytes(96_000))
+                .append(LimitUploads::bytes(96_000));
             middleware.trust_hosts([host.as_str(), "localhost", "127.0.0.1", "[::1]"]);
         })
         .with_services(move |services| {
@@ -55,7 +61,6 @@ pub async fn router(app: Arc<App>) -> anyhow::Result<Router> {
         .map_err(|error| anyhow::anyhow!("Laravel boot failed: {error}"))?;
     Ok(application
         .into_router()
-        .layer(DefaultBodyLimit::max(96_000))
         .layer(middleware::from_fn(headers)))
 }
 

@@ -72,6 +72,12 @@ pub fn token() -> String {
     URL_SAFE_NO_PAD.encode(value)
 }
 
+/// Keep persisted fingerprints compatible with TinyBot's original sorted JSON encoding.
+pub fn sorted_json(mut value: serde_json::Value) -> String {
+    value.sort_all_objects();
+    value.to_string()
+}
+
 pub fn hash(value: &str) -> String {
     hex::encode(Sha256::digest(value))
 }

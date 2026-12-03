@@ -98,7 +98,7 @@ pub(super) async fn reserve(ctx: &ToolContext<'_>, args: &Value, id: &str) -> Re
     if is_read(action) {
         return store::start_action(&ctx.app.db, ctx.task, id).await;
     }
-    let fingerprint = crate::security::hash(&args.to_string());
+    let fingerprint = crate::security::hash(&crate::security::sorted_json(args.clone()));
     let inserted=sqlx::query("INSERT INTO pending(id,user,task,revision,kind,payload,state,expires)
         SELECT ?,t.user,t.id,t.revision,'approve',json_object('management_fingerprint',?),'executing',?
         FROM tasks t WHERE t.id=? AND t.user=? AND t.revision=? AND t.state='running'

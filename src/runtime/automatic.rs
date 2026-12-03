@@ -122,7 +122,8 @@ pub(super) async fn queue(
     if !matches_instruction(ctx, &request, operation, effect).await {
         return Ok(false);
     }
-    let fingerprint = crate::security::hash(&json!([operation, effect]).to_string());
+    let fingerprint =
+        crate::security::hash(&crate::security::sorted_json(json!([operation, effect])));
     let (condition, connection_id, epoch) = connection.condition();
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let repeated:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pending WHERE task=? AND revision=? AND json_extract(payload,'$.action_fingerprint')=? AND state IN ('done','executing','approved','uncertain','reconciled'))")

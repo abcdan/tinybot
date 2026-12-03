@@ -256,7 +256,7 @@ pub(crate) fn prepare_arguments(tool: &str, arguments: &mut Value, task: &str, r
     if matches!(tool, "append_note" | "update_note") {
         arguments.remove("request_id");
         let seed = json!([task, revision, tool, arguments]);
-        let digest = Sha256::digest(seed.to_string());
+        let digest = Sha256::digest(crate::security::sorted_json(seed));
         let mut bytes = [0; 16];
         bytes.copy_from_slice(&digest[..16]);
         arguments.insert(
@@ -536,7 +536,8 @@ mod tests {
         edit["base_revision"] = "a".repeat(64).into();
         prepare_arguments("update_note", &mut edit, "task", 3);
         let first = edit["request_id"].clone();
-        Uuid::parse_str(first.as_str().unwrap()).unwrap();
+        // Retries after an upgrade must reuse the ID issued by TinyBot 0.1.
+        assert_eq!(first, "f42545be-97e5-4db2-bc37-1b890332027d");
         prepare_arguments("update_note", &mut edit, "task", 3);
         assert_eq!(edit["request_id"], first);
         prepare_arguments("update_note", &mut edit, "task", 4);
