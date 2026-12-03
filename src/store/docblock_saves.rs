@@ -52,7 +52,7 @@ pub(crate) struct Destination<'a> {
 }
 
 pub(crate) async fn available(db: &SqlitePool, user: &str, task: &str) -> Result<bool> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(const_format::formatcp!(
         "SELECT EXISTS(SELECT 1 FROM tasks t WHERE {PRIVATE} AND t.id=?)"
     ))
     .bind(user)
@@ -62,7 +62,7 @@ pub(crate) async fn available(db: &SqlitePool, user: &str, task: &str) -> Result
 }
 
 pub(crate) async fn list(db: &SqlitePool, user: &str, task: &str) -> Result<Vec<SaveView>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(const_format::formatcp!(
         "SELECT {PROJECTION} FROM docblock_task_saves s
          JOIN tasks t ON t.id=s.source LEFT JOIN pending p ON p.id=s.request
          WHERE {PRIVATE} AND s.source=? ORDER BY s.created DESC,s.approval_task LIMIT 12"
@@ -78,7 +78,7 @@ async fn source_body<'a>(
     user: &str,
     source: &Source<'_>,
 ) -> Result<Option<String>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(const_format::formatcp!(
         "SELECT e.body FROM events e JOIN tasks t ON t.id=e.task
          WHERE {PRIVATE} AND t.id=? AND t.revision=? AND e.id=? AND e.id=(SELECT id FROM events
              WHERE task=t.id AND role='assistant' AND body<>'' ORDER BY id DESC LIMIT 1)"
@@ -132,7 +132,7 @@ pub(crate) async fn create(
             .to_string()
         )
     );
-    let existing: Option<SaveView> = sqlx::query_as(&format!(
+    let existing: Option<SaveView> = sqlx::query_as(const_format::formatcp!(
         "SELECT {PROJECTION} FROM docblock_task_saves s LEFT JOIN pending p ON p.id=s.request
          WHERE s.source=? AND s.destination_key=? AND (s.result IN ('executing','saved','proposed')
            OR (s.source_revision=? AND s.result='ready' AND p.state IN ('waiting','approved','executing')
@@ -289,7 +289,7 @@ pub(crate) async fn mark_executing(
     task: &Task,
     request: &Pending,
 ) -> Result<bool> {
-    Ok(sqlx::query(&format!(
+    Ok(sqlx::query(const_format::formatcp!(
         "UPDATE docblock_task_saves SET result='executing' WHERE approval_task=? AND request=? AND result='ready'
          AND EXISTS(SELECT 1 FROM tasks t JOIN events e ON e.task=t.id
              WHERE {PRIVATE} AND t.id=docblock_task_saves.source AND t.revision=source_revision

@@ -34,7 +34,7 @@ async fn instruction(
     connection: Connection<'_>,
 ) -> Result<Option<(String, String, String)>> {
     let (condition, id, epoch) = connection.condition();
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT CASE WHEN e.telegram_message_id>0 THEN 'chat' WHEN r.task IS NOT NULL THEN 'schedule' ELSE 'mail_rule' END,
          CASE WHEN e.telegram_message_id>0 THEN CAST(e.telegram_message_id AS TEXT)
               WHEN r.task IS NOT NULL THEN r.schedule || '/' || r.schedule_revision
@@ -50,7 +50,7 @@ async fn instruction(
          OR EXISTS(SELECT 1 FROM mail_messages m JOIN mail_accounts a ON a.id=m.account AND a.epoch=m.account_epoch
          JOIN mail_folders f ON f.account=a.id AND f.name=m.folder AND f.automate=1 WHERE m.task=t.id AND a.owner=t.user AND m.automated_revision=t.revision))
          AND EXISTS({condition})"
-    )).bind(&task.id).bind(&task.user).bind(task.revision).bind(id).bind(epoch).fetch_optional(db).await?)
+    ))).bind(&task.id).bind(&task.user).bind(task.revision).bind(id).bind(epoch).fetch_optional(db).await?)
 }
 
 #[derive(Deserialize)]
@@ -132,7 +132,7 @@ pub(super) async fn queue(
         !repeated,
         "This action already has a durable result. Check its task history."
     );
-    let changed=sqlx::query(&format!("UPDATE tasks AS t SET state='queued',updated=? WHERE id=? AND user=? AND revision=? AND state='running' AND EXISTS({condition})"))
+    let changed=sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE tasks AS t SET state='queued',updated=? WHERE id=? AND user=? AND revision=? AND state='running' AND EXISTS({condition})")))
         .bind(now()).bind(&ctx.task.id).bind(&ctx.task.user).bind(ctx.task.revision).bind(connection_id).bind(epoch).execute(&mut *tx).await?.rows_affected();
     if changed == 0 {
         return Ok(false);

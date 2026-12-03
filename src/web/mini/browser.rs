@@ -1,7 +1,7 @@
 use super::{super::ApiError, text};
 use crate::{App, proxy};
 use anyhow::{Result, ensure};
-use axum::http::StatusCode;
+use laravel::http::StatusCode;
 use serde_json::Value;
 
 #[derive(Debug)]

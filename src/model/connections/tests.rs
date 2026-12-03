@@ -85,7 +85,10 @@ async fn migration_preserves_task_and_auxiliary_keys_and_reseals_legacy_ones() {
     let db = database().await;
     let migrator = sqlx::migrate!();
     for migration in migrator.iter().filter(|migration| migration.version < 10) {
-        sqlx::raw_sql(&migration.sql).execute(&db).await.unwrap();
+        sqlx::raw_sql(migration.sql.clone())
+            .execute(&db)
+            .await
+            .unwrap();
     }
     let vault = Vault::new(&"fa".repeat(32)).unwrap();
     for user in ["1", "2", "3"] {
@@ -115,7 +118,10 @@ async fn migration_preserves_task_and_auxiliary_keys_and_reseals_legacy_ones() {
         .iter()
         .find(|migration| migration.version == 10)
         .unwrap();
-    sqlx::raw_sql(&migration.sql).execute(&db).await.unwrap();
+    sqlx::raw_sql(migration.sql.clone())
+        .execute(&db)
+        .await
+        .unwrap();
 
     let models = Models::new(db.clone(), vault.clone(), "codex".into(), None, None);
     let (chief, mercury) = tokio::join!(

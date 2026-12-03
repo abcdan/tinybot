@@ -46,6 +46,8 @@ mod turn;
 #[cfg(test)]
 pub(crate) use email::smtp_approved_message;
 pub(crate) use email::{edit_draft, smtp_editable_fields, smtp_outbound_preview, smtp_preview};
+pub use engine::register_workers;
+#[cfg(test)]
 pub use engine::run;
 #[cfg(test)]
 pub(crate) use engine::work;

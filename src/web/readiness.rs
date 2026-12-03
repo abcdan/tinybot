@@ -2,7 +2,7 @@ use crate::{
     App,
     workers::{WorkerHealth, valid_release},
 };
-use axum::{Json, http::StatusCode};
+use laravel::http::{Json, StatusCode};
 use laravel::{container::Inject, http::IntoResponse};
 use serde_json::json;
 use std::time::Duration;

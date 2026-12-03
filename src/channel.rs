@@ -11,6 +11,8 @@ mod voice_request;
 mod widget;
 
 pub use card::Card;
+pub use dispatch::register_workers;
+#[cfg(test)]
 pub use dispatch::{listen, outbox};
 pub(crate) use formatting::telegram_reply_parts;
 pub use telegram::Telegram;

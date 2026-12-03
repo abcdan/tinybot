@@ -93,7 +93,7 @@ pub(super) async fn summary(
     user: &str,
     cutoff: i64,
 ) -> Result<Value> {
-    let sql = format!(
+    let sql = const_format::formatcp!(
         "WITH visible AS (SELECT s.* {VISIBLE_SESSIONS}), {TIMINGS}
          SELECT COUNT(*) AS runs,COUNT(*) FILTER (WHERE status='completed') AS completed_runs,
                 COUNT(*) FILTER (WHERE status='completed' AND EXISTS(SELECT 1 FROM audit_entries e WHERE e.session=timings.id AND e.kind='authorization' AND e.status='automatic') AND NOT EXISTS(SELECT 1 FROM audit_entries e WHERE e.session=timings.id AND e.kind='request' AND e.status='waiting')) AS automatic_runs_finished,
@@ -114,7 +114,7 @@ pub(super) async fn summary(
                 CAST(AVG(result_delivery_ms) AS INTEGER) AS average_result_delivery_ms
          FROM timings"
     );
-    let summary: Summary = sqlx::query_as(&sql)
+    let summary: Summary = sqlx::query_as(sql)
         .bind(user)
         .bind(cutoff)
         .fetch_one(connection)
@@ -142,11 +142,11 @@ struct Receipt {
 
 /// Caller has already checked the run's visibility in this database snapshot.
 pub(super) async fn session(connection: &mut SqliteConnection, id: i64) -> Result<Value> {
-    let sql = format!(
+    let sql = const_format::formatcp!(
         "WITH visible AS (SELECT * FROM audit_sessions s WHERE id=?), {TIMINGS}
          SELECT queue_wait_ms,first_feedback_ms,result_delivery_ms,telegram_delivery_ms,result_status FROM timings"
     );
-    let timing: Timing = sqlx::query_as(&sql)
+    let timing: Timing = sqlx::query_as(sql)
         .bind(id)
         .fetch_one(&mut *connection)
         .await?;

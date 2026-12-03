@@ -52,7 +52,7 @@ pub async fn record(
         "invalid tool name"
     );
     let fingerprint = fingerprint(task, tool, args);
-    let statement = format!(
+    let statement = const_format::formatcp!(
         "WITH progress AS (
             SELECT COALESCE(MAX(position),0) AS calls FROM task_tool_attempts WHERE task=?1 AND revision=?3
          )
@@ -61,7 +61,7 @@ pub async fn record(
          LEFT JOIN task_tool_checks c ON c.task=t.id AND c.revision=t.revision AND c.position=p.calls
          WHERE {CURRENT} AND p.calls<?8 AND (p.calls=0 OR p.calls%?9<>0 OR c.stalled=0)",
     );
-    let attempts = sqlx::query(&statement)
+    let attempts = sqlx::query(statement)
         .bind(&task.id)
         .bind(&task.user)
         .bind(task.revision)
@@ -103,7 +103,7 @@ pub(crate) async fn catalog_exhausted(db: &SqlitePool, task: &Task, args: &Value
 
 pub async fn progress(db: &SqlitePool, task: &Task) -> Result<Option<Progress>> {
     let mut tx = db.begin().await?;
-    let statement = format!(
+    let statement = const_format::formatcp!(
         "WITH progress AS (
             SELECT COALESCE(MAX(position),0) AS calls FROM task_tool_attempts WHERE task=?1 AND revision=?3
          )
@@ -111,7 +111,7 @@ pub async fn progress(db: &SqlitePool, task: &Task) -> Result<Option<Progress>> 
          LEFT JOIN task_tool_checks c ON c.task=t.id AND c.revision=t.revision AND c.position=p.calls
          WHERE {CURRENT}",
     );
-    let row: Option<(i64, Option<bool>)> = sqlx::query_as(&statement)
+    let row: Option<(i64, Option<bool>)> = sqlx::query_as(statement)
         .bind(&task.id)
         .bind(&task.user)
         .bind(task.revision)
@@ -157,13 +157,13 @@ pub async fn complete_check(
         (INTERVAL..=LIMIT).contains(&position) && position % INTERVAL == 0,
         "invalid tool checkpoint"
     );
-    let statement = format!(
+    let statement = const_format::formatcp!(
         "INSERT INTO task_tool_checks(task,revision,position,stalled)
          SELECT t.id,t.revision,?5,?6 FROM tasks t WHERE {CURRENT}
          AND (SELECT MAX(position) FROM task_tool_attempts WHERE task=t.id AND revision=t.revision)=?5
          ON CONFLICT(task,revision,position) DO NOTHING",
     );
-    let completed = sqlx::query(&statement)
+    let completed = sqlx::query(statement)
         .bind(&task.id)
         .bind(&task.user)
         .bind(task.revision)

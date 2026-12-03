@@ -3,18 +3,17 @@ use crate::{
     schedules::webhooks::{self, Delivery},
     security::now,
 };
-use axum::{
-    Json,
-    body::Bytes,
-    extract::Path,
-    http::{HeaderMap, StatusCode},
-};
+use bytes::Bytes;
 use laravel::{container::Inject, http::IntoResponse};
+use laravel::{
+    http::{HeaderMap, Json, StatusCode},
+    routing::Params,
+};
 use serde_json::json;
 
 pub(super) async fn receive(
     app: Inject<App>,
-    Path(id): Path<String>,
+    Params(id): Params<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> impl IntoResponse {

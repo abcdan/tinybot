@@ -255,7 +255,7 @@ pub(super) async fn summary(
     session: Option<i64>,
     cutoff: i64,
 ) -> Result<Value> {
-    let sql = format!(
+    let sql = const_format::formatcp!(
         "WITH visible AS (SELECT s.id {VISIBLE_SESSIONS} AND (? IS NULL OR s.id=?)),
          reported AS (
             SELECT
@@ -277,7 +277,7 @@ pub(super) async fn summary(
            COUNT(cost_usd) AS cost_reported_calls
          FROM reported GROUP BY provider,model ORDER BY provider,model",
     );
-    let rows = sqlx::query_as::<_, ModelRow>(&sql)
+    let rows = sqlx::query_as::<_, ModelRow>(sql)
         .bind(user)
         .bind(cutoff)
         .bind(session)

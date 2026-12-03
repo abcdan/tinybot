@@ -5,7 +5,9 @@ use crate::{
     store::{self, Task},
 };
 use serde_json::json;
-use std::{sync::Arc, time::Duration};
+#[cfg(test)]
+use std::sync::Arc;
+use std::time::Duration;
 
 async fn work_task(app: &App, task: &Task, feedback: Option<&Feedback>) -> anyhow::Result<()> {
     if let Some(preview) = crate::schedules::preview_context(&app.db, task).await? {
@@ -14,43 +16,70 @@ async fn work_task(app: &App, task: &Task, feedback: Option<&Feedback>) -> anyho
     turn::work_task(app, task, feedback).await
 }
 
-pub async fn run(app: Arc<App>, channel: Arc<dyn ChannelAdapter>) {
-    tokio::join!(run_tasks(app.clone(), channel), run_acknowledgements(app));
+const TASK_WORKERS: usize = 6;
+const PROGRESS_WORKERS: usize = 2;
+
+pub fn register_workers(ticks: &mut laravel::task::Ticks) {
+    use laravel::{container::Inject, foundation::Host, time::ToSpan};
+    for lane in 0..TASK_WORKERS {
+        ticks
+            .every(
+                1.millisecond(),
+                |app: Inject<App>, channel: Inject<dyn ChannelAdapter>| async move {
+                    work_next(&app, &*channel).await;
+                },
+            )
+            .name(format!("chief:{lane}"))
+            .immediately()
+            .when(Host::is_server);
+    }
+    for lane in 0..PROGRESS_WORKERS {
+        ticks
+            .every(300.milliseconds(), |app: Inject<App>| async move {
+                acknowledge_next(&app).await
+            })
+            .name(format!("progress:{lane}"))
+            .immediately()
+            .when(Host::is_server);
+    }
+    ticks
+        .every(12.seconds(), |app: Inject<App>| async move {
+            store::expire(&app.db).await?;
+            app.forms.prune(&app.db).await?;
+            Ok(())
+        })
+        .name("tasks:expire")
+        .immediately()
+        .when(Host::is_server);
 }
 
-async fn run_tasks(app: Arc<App>, channel: Arc<dyn ChannelAdapter>) {
-    const TASK_WORKERS: usize = 6;
-    let mut jobs = tokio::task::JoinSet::new();
-    let mut cleanup = tokio::time::interval(Duration::from_secs(12));
-    loop {
-        while jobs.len() < TASK_WORKERS {
-            let task = match store::claim(&app.db).await {
-                Ok(Some(task)) => task,
-                Ok(None) => break,
-                Err(_) => {
-                    tracing::warn!("unable to claim task");
-                    break;
-                }
-            };
-            let app = app.clone();
-            let channel = channel.clone();
-            jobs.spawn(async move { run_task(&app, &task, &*channel).await });
+async fn work_next(app: &App, channel: &dyn ChannelAdapter) {
+    match store::claim(&app.db).await {
+        Ok(Some(task)) => {
+            run_task(app, &task, channel).await;
+            return;
         }
-        tokio::select! {
-            _ = cleanup.tick() => {
-                if store::expire(&app.db).await.is_err() || app.forms.prune(&app.db).await.is_err() {
-                    tracing::warn!("expiry cleanup failed");
-                }
-            }
-            Some(done) = jobs.join_next(), if !jobs.is_empty() => {
-                if done.is_err() {
-                    tracing::error!("task worker crashed");
-                }
-            }
-            _ = app.task_ready.notified(), if jobs.len() < TASK_WORKERS => {}
-            _ = tokio::time::sleep(Duration::from_millis(550)), if jobs.len() < TASK_WORKERS => {}
-        }
+        Ok(None) => {}
+        Err(_) => tracing::warn!("unable to claim task"),
     }
+    let _ = tokio::time::timeout(Duration::from_millis(550), app.task_ready.notified()).await;
+}
+
+#[cfg(test)]
+pub async fn run(app: Arc<App>, channel: Arc<dyn ChannelAdapter>) {
+    tokio::join!(
+        futures::future::join_all((0..TASK_WORKERS).map(|_| async {
+            loop {
+                work_next(&app, &*channel).await;
+            }
+        })),
+        futures::future::join_all((0..PROGRESS_WORKERS).map(|_| async {
+            loop {
+                acknowledge_next(&app).await;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        }))
+    );
 }
 
 async fn run_task(app: &App, task: &Task, channel: &dyn ChannelAdapter) {
@@ -79,54 +108,56 @@ async fn run_task(app: &App, task: &Task, channel: &dyn ChannelAdapter) {
     finish_audit(trace, task, result.is_err()).await;
 }
 
-async fn run_acknowledgements(app: Arc<App>) {
-    let mut jobs = tokio::task::JoinSet::new();
-    let mut poll = tokio::time::interval(Duration::from_millis(300));
-    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        tokio::select! {
-            Some(done) = jobs.join_next(), if !jobs.is_empty() => {
-                if done.is_err() {
-                    tracing::debug!("progress generation worker stopped");
-                }
-            }
-            _ = poll.tick(), if jobs.len() < 2 => {
-                match store::acknowledgements::claim(&app.db).await {
-                    Ok(Some(ready)) => {
-                        let app = app.clone();
-                        jobs.spawn(async move {
-                            let trace = audit::Trace::for_progress(
-                                &app.db, &ready.task, &ready.user, ready.revision
-                            ).await.ok().flatten();
-                            let progress = match (&trace, ready.queued) {
-                                (Some(trace), false) => trace.confirmed_progress().await.unwrap_or_default(),
-                                _ => Default::default(),
-                            };
-                            let confirmed_steps = progress.completed_steps;
-                            if ready.followup && confirmed_steps == 0 {
-                                if store::acknowledgements::retry_for_evidence(&app.db, &ready).await.unwrap_or(false) {
-                                    return;
-                                }
-                            }
-                            let reply = if !ready.followup || confirmed_steps > 0 {
-                                audit::scope(trace, super::acknowledgement::generate(
-                                    &app, &ready.user, &ready.request, ready.queued, &progress,
-                                )).await.ok().flatten()
-                            } else {
-                                None
-                            };
-                            if store::acknowledgements::finish(&app.db, &ready, reply.as_deref(), confirmed_steps == 0).await.is_err() {
-                                tracing::debug!("progress update could not enter delivery");
-                            } else if reply.is_some() {
-                                app.delivery_ready.notify_one();
-                            }
-                        });
-                    }
-                    Ok(None) => {}
-                    Err(_) => tracing::debug!("progress work could not be claimed"),
-                }
-            }
+async fn acknowledge_next(app: &App) {
+    let ready = match store::acknowledgements::claim(&app.db).await {
+        Ok(Some(ready)) => ready,
+        Ok(None) => return,
+        Err(_) => {
+            tracing::debug!("progress work could not be claimed");
+            return;
         }
+    };
+    let trace = audit::Trace::for_progress(&app.db, &ready.task, &ready.user, ready.revision)
+        .await
+        .ok()
+        .flatten();
+    let progress = match (&trace, ready.queued) {
+        (Some(trace), false) => trace.confirmed_progress().await.unwrap_or_default(),
+        _ => Default::default(),
+    };
+    let confirmed_steps = progress.completed_steps;
+    if ready.followup && confirmed_steps == 0 {
+        if store::acknowledgements::retry_for_evidence(&app.db, &ready)
+            .await
+            .unwrap_or(false)
+        {
+            return;
+        }
+    }
+    let reply = if !ready.followup || confirmed_steps > 0 {
+        audit::scope(
+            trace,
+            super::acknowledgement::generate(
+                app,
+                &ready.user,
+                &ready.request,
+                ready.queued,
+                &progress,
+            ),
+        )
+        .await
+        .ok()
+        .flatten()
+    } else {
+        None
+    };
+    if store::acknowledgements::finish(&app.db, &ready, reply.as_deref(), confirmed_steps == 0)
+        .await
+        .is_err()
+    {
+        tracing::debug!("progress update could not enter delivery");
+    } else if reply.is_some() {
+        app.delivery_ready.notify_one();
     }
 }
 

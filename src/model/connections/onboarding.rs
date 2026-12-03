@@ -44,7 +44,7 @@ impl std::error::Error for OnboardingError {}
 
 impl Models {
     pub(crate) async fn onboarding_profile(&self, user: &str) -> Result<OnboardingProfile> {
-        Ok(sqlx::query_as(&format!(
+        Ok(sqlx::query_as(const_format::formatcp!(
             "SELECT ({FRESH}) AS required,display_name,chief_name FROM users WHERE id=?"
         ))
         .bind(user)
@@ -99,7 +99,7 @@ impl Models {
             .vault
             .seal(&format!("openrouter:{user}"), key.as_bytes())?;
         let mut tx = self.db.begin_with("BEGIN IMMEDIATE").await?;
-        let updated = sqlx::query(&format!(
+        let updated = sqlx::query(const_format::formatcp!(
             "UPDATE users SET provider='openrouter',model=?,openrouter_key=?,display_name=?,chief_name=?
              WHERE id=? AND {FRESH}"
         ))
