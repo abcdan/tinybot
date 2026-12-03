@@ -12,8 +12,11 @@ async fn signed_anything_mcp_setup_records_only_the_users_self_hosted_endpoint()
     let origin = app.origin.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/api/mini", listener.local_addr().unwrap());
-    let server =
-        tokio::spawn(async move { axum::serve(listener, web::router(app)).await.unwrap() });
+    let server = tokio::spawn(async move {
+        axum::serve(listener, web::router(app).await.unwrap())
+            .await
+            .unwrap()
+    });
     let client = reqwest::Client::new();
     let post = |init: &str, action: &str, data: Value| {
         client

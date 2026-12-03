@@ -271,8 +271,11 @@ async fn signed_memory_settings_are_scoped_to_the_owner() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/api/mini", listener.local_addr().unwrap());
     let origin = app.origin.clone();
-    let server =
-        tokio::spawn(async move { axum::serve(listener, web::router(app)).await.unwrap() });
+    let server = tokio::spawn(async move {
+        axum::serve(listener, web::router(app).await.unwrap())
+            .await
+            .unwrap()
+    });
     let client = reqwest::Client::new();
     let post = |init: &str, action: &str, data: Value| {
         client

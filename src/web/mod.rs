@@ -9,170 +9,159 @@ use crate::App;
 use accounts::import_codex;
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Query, State},
+    extract::{DefaultBodyLimit, Query},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
-    response::{Html, IntoResponse, Response},
-    routing::{get, post},
+    response::{Html, Response},
+};
+use laravel::{
+    container::Inject,
+    http::{
+        IntoResponse,
+        middleware::{ConvertEmptyStringsToNull, SpoofMethods, TrimStrings},
+    },
 };
 pub(crate) use mini::chief_operation;
 use mini::mini;
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc};
 
-pub fn router(app: Arc<App>) -> Router {
-    Router::new()
-        .route("/", get(mini_page))
-        .route("/health", get(health))
-        .route("/ready", get(readiness::ready))
-        .route("/mini", get(mini_page))
-        .route(
-            "/app.css",
-            get(|| async { asset("text/css; charset=utf-8", include_str!("../../web/app.css")) }),
-        )
-        .route(
-            "/mini.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-ui.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-ui.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-tasks.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-tasks.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-artifacts.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-artifacts.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-docblock-save.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-docblock-save.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-onboarding.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-onboarding.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-mail.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-mail.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-agents.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-agents.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-connectors.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-connectors.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-settings-history.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-settings-history.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-settings.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-settings.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-audit.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-audit.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-memory.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-memory.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-projects.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-projects.js"),
-                )
-            }),
-        )
-        .route(
-            "/mini-invites.js",
-            get(|| async {
-                asset(
-                    "application/javascript; charset=utf-8",
-                    include_str!("../../web/mini-invites.js"),
-                )
-            }),
-        )
-        .route("/api/mini", post(mini))
-        .route("/hooks/routine/{id}", post(routine_webhook::receive))
-        .route("/api/codex/import", post(import_codex))
-        .route("/oauth/mcp", get(oauth))
-        .route("/oauth/mcp-client.json", get(mcp_client_metadata))
+pub async fn router(app: Arc<App>) -> anyhow::Result<Router> {
+    let origin = url::Url::parse(&app.origin)?;
+    let host = origin
+        .host_str()
+        .ok_or_else(|| anyhow::anyhow!("missing TinyBot host"))?
+        .to_owned();
+    let application = laravel::Application::configure()
+        .with_env("APP_URL", app.origin.clone())
+        .with_middleware(move |middleware, _| {
+            // Keep the method and signed input exactly as submitted.
+            middleware
+                .remove::<SpoofMethods>()
+                .remove::<TrimStrings>()
+                .remove::<ConvertEmptyStringsToNull>();
+            middleware.trust_hosts([host.as_str(), "localhost", "127.0.0.1", "[::1]"]);
+        })
+        .with_services(move |services| {
+            services.instance_as(app);
+        })
+        .with_routing(|routing, _| {
+            routing.routes(routes);
+        })
+        .try_create()?;
+    application
+        .boot()
+        .await
+        .map_err(|error| anyhow::anyhow!("Laravel boot failed: {error}"))?;
+    Ok(application
+        .into_router()
         .layer(DefaultBodyLimit::max(96_000))
-        .layer(middleware::from_fn(headers))
-        .with_state(app)
+        .layer(middleware::from_fn(headers)))
+}
+
+fn routes(route: &mut laravel::routing::Router) {
+    route.get("/", mini_page);
+    route.get("/health", health);
+    route.get("/ready", readiness::ready);
+    route.get("/mini", mini_page);
+    route.post("/api/mini", mini);
+    route.post("/hooks/routine/{id}", routine_webhook::receive);
+    route.post("/api/codex/import", import_codex);
+    route.get("/oauth/mcp", oauth);
+    route.get("/oauth/mcp-client.json", mcp_client_metadata);
+    route.get("/app.css", || async {
+        asset("text/css; charset=utf-8", include_str!("../../web/app.css"))
+    });
+    route.get("/mini.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini.js"),
+        )
+    });
+    route.get("/mini-ui.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-ui.js"),
+        )
+    });
+    route.get("/mini-tasks.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-tasks.js"),
+        )
+    });
+    route.get("/mini-artifacts.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-artifacts.js"),
+        )
+    });
+    route.get("/mini-docblock-save.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-docblock-save.js"),
+        )
+    });
+    route.get("/mini-onboarding.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-onboarding.js"),
+        )
+    });
+    route.get("/mini-mail.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-mail.js"),
+        )
+    });
+    route.get("/mini-agents.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-agents.js"),
+        )
+    });
+    route.get("/mini-connectors.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-connectors.js"),
+        )
+    });
+    route.get("/mini-settings-history.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-settings-history.js"),
+        )
+    });
+    route.get("/mini-settings.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-settings.js"),
+        )
+    });
+    route.get("/mini-audit.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-audit.js"),
+        )
+    });
+    route.get("/mini-memory.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-memory.js"),
+        )
+    });
+    route.get("/mini-projects.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-projects.js"),
+        )
+    });
+    route.get("/mini-invites.js", || async {
+        asset(
+            "application/javascript; charset=utf-8",
+            include_str!("../../web/mini-invites.js"),
+        )
+    });
 }
 
 async fn mini_page() -> Html<&'static str> {
@@ -204,7 +193,7 @@ async fn headers(request: axum::extract::Request, next: Next) -> Response {
     response
 }
 
-async fn health(State(app): State<Arc<App>>) -> impl IntoResponse {
+async fn health(app: Inject<App>) -> impl IntoResponse {
     if sqlx::query_scalar::<_, i64>("SELECT 1")
         .fetch_one(&app.db)
         .await
@@ -219,7 +208,7 @@ async fn health(State(app): State<Arc<App>>) -> impl IntoResponse {
 type Api = std::result::Result<Json<Value>, ApiError>;
 struct ApiError(StatusCode, &'static str);
 impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
+    fn into_response(self) -> laravel::http::Response {
         (self.0, Json(json!({"error":self.1}))).into_response()
     }
 }
@@ -248,7 +237,7 @@ fn origin(app: &App, headers: &HeaderMap) -> std::result::Result<(), ApiError> {
 }
 
 async fn oauth(
-    State(app): State<Arc<App>>,
+    app: Inject<App>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Html<&'static str> {
     let state = query.get("state").filter(|state| state.len() == 43);
@@ -273,7 +262,7 @@ async fn oauth(
     }
 }
 
-async fn mcp_client_metadata(State(app): State<Arc<App>>) -> Json<Value> {
+async fn mcp_client_metadata(app: Inject<App>) -> Json<Value> {
     Json(json!({
         "client_id":format!("{}/oauth/mcp-client.json",app.origin),
         "client_name":"TinyBot",

@@ -245,6 +245,10 @@ If the original key is lost, reconnect the affected accounts.
 Back up the AnythingMCP PostgreSQL data and generated secret volumes if you
 use the gateway. Restore them together to retain gateway accounts and access.
 
+## HTTP application
+
+`tinybot serve` boots Laravel Rust and registers the shared TinyBot services before starting the Telegram and background workers. Laravel routes serve the Mini App, health checks, routine webhooks, and OAuth endpoints on `TINYBOT_LISTEN`. Task, approval, and outbox data continue to use the SQLite database configured by `TINYBOT_DB`.
+
 ## Verify a local change
 
 ```sh

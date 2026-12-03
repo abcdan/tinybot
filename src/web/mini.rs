@@ -7,12 +7,11 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use axum::{
     Json,
-    extract::State,
     http::{HeaderMap, StatusCode},
 };
+use laravel::container::Inject;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::sync::Arc;
 
 mod browser;
 mod connectors;
@@ -35,11 +34,7 @@ pub(super) struct Mini {
     data: Value,
 }
 
-pub(super) async fn mini(
-    State(app): State<Arc<App>>,
-    headers: HeaderMap,
-    Json(request): Json<Mini>,
-) -> Api {
+pub(super) async fn mini(app: Inject<App>, headers: HeaderMap, Json(request): Json<Mini>) -> Api {
     origin(&app, &headers)?;
     let user = telegram_user(&request.init, &app.token).map_err(|_| forbidden())?;
     let onboarded = crate::store::invitations::available(&app.db, &user)

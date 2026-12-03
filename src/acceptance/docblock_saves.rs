@@ -92,7 +92,7 @@ async fn task_result_save_reviews_exact_note_and_writes_the_approved_draft_once(
             .unwrap()
     );
     let app = Arc::new(app);
-    let mut router = web::router(app.clone());
+    let mut router = web::router(app.clone()).await.unwrap();
     let detail_query = json!({"task":source.id});
     let (_, source_view) = mini(&mut router, &app, 1, "task-detail", detail_query.clone()).await;
     assert_eq!(source_view["task"]["state"], "completed");

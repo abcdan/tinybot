@@ -722,7 +722,7 @@ async fn signed_task_completion_moves_only_the_owners_task_into_history() {
     message(&db, 1, "1", "Review a signed report").await;
     let task = store::claim(&db).await.unwrap().unwrap();
     store::settle(&db, &task, "idle", None).await.unwrap();
-    let mut router = web::router(app.clone());
+    let mut router = web::router(app.clone()).await.unwrap();
     let request = |user, action, data| {
         Request::post("/api/mini")
             .header("origin", &app.origin)

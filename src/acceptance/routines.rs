@@ -230,7 +230,7 @@ async fn a_signed_webhook_queues_one_run_and_cannot_replay_after_revision_change
             ))
             .unwrap()
     };
-    let mut router = crate::web::router(app.clone());
+    let mut router = crate::web::router(app.clone()).await.unwrap();
     let enable = json!({"id":routine.id,"revision":0});
     assert!(
         !router

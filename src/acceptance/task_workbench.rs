@@ -45,7 +45,7 @@ async fn task_detail_shows_only_the_owners_latest_result_and_current_review() {
     .await
     .unwrap();
 
-    let mut router = web::router(app.clone());
+    let mut router = web::router(app.clone()).await.unwrap();
     let request = |user, action, data| {
         Request::post("/api/mini")
             .header("origin", &app.origin)
@@ -128,7 +128,7 @@ async fn starting_a_new_telegram_task_keeps_the_old_run_and_quoted_routing() {
         .await
         .unwrap();
 
-    let mut router = web::router(app.clone());
+    let mut router = web::router(app.clone()).await.unwrap();
     let request = |user: u64, action: &str, data: Value| {
         Request::post("/api/mini")
             .header("origin", &app.origin)
