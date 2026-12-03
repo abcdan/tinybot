@@ -62,7 +62,11 @@ async fn fixture_api(db: &SqlitePool) -> ProjectsApi {
     let origin = app.origin.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/api/mini", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, web::router(app)).await.unwrap() });
+    tokio::spawn(async move {
+        axum::serve(listener, web::router(app).await.unwrap())
+            .await
+            .unwrap()
+    });
     ProjectsApi {
         client: reqwest::Client::new(),
         endpoint,

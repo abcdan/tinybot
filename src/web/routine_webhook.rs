@@ -6,15 +6,14 @@ use crate::{
 use axum::{
     Json,
     body::Bytes,
-    extract::{Path, State},
+    extract::Path,
     http::{HeaderMap, StatusCode},
-    response::IntoResponse,
 };
+use laravel::{container::Inject, http::IntoResponse};
 use serde_json::json;
-use std::sync::Arc;
 
 pub(super) async fn receive(
-    State(app): State<Arc<App>>,
+    app: Inject<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
     body: Bytes,

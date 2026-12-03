@@ -322,8 +322,11 @@ async fn telegram_mini_app_launches_at_the_origin_and_requires_signed_access() {
     let origin = app.origin.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let server =
-        tokio::spawn(async move { axum::serve(listener, web::router(app)).await.unwrap() });
+    let server = tokio::spawn(async move {
+        axum::serve(listener, web::router(app).await.unwrap())
+            .await
+            .unwrap()
+    });
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -346,6 +349,15 @@ async fn telegram_mini_app_launches_at_the_origin_and_requires_signed_access() {
         assert!(body.contains("https://telegram.org/js/telegram-web-app.js"));
         assert!(body.contains("src=\"/mini.js\""));
     }
+
+    let oversized = client
+        .post(format!("{endpoint}/api/mini"))
+        .header("origin", &origin)
+        .json(&json!({"init":init,"action":"status","data":"x".repeat(96_000)}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(oversized.status(), 413);
 
     for (init, origin, status) in [
         ("", origin.as_str(), 403),
@@ -396,7 +408,7 @@ async fn generated_form_submits_through_the_signed_mini_app_api_and_resumes_the_
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/api/mini", listener.local_addr().unwrap());
     let origin = app.origin.clone();
-    let router = web::router(app.clone());
+    let router = web::router(app.clone()).await.unwrap();
     let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let client = reqwest::Client::new();
     let post = |init: &str, action: &str, data: Value| {

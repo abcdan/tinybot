@@ -162,7 +162,7 @@ async fn calendar_checks_availability_reviews_exact_event_and_creates_once() {
     let other = signed_mini_init(&app, 2);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/api/mini", listener.local_addr().unwrap());
-    let router = web::router(app.clone());
+    let router = web::router(app.clone()).await.unwrap();
     let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let client = reqwest::Client::new();
     let api = |init: &str, action: &str, data: Value| {

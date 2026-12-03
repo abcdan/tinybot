@@ -20,8 +20,11 @@ async fn the_signed_model_settings_keep_the_shared_key_when_stopping_the_task_mo
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/api/mini", listener.local_addr().unwrap());
     let origin = app.origin.clone();
-    let server =
-        tokio::spawn(async move { axum::serve(listener, web::router(app)).await.unwrap() });
+    let server = tokio::spawn(async move {
+        axum::serve(listener, web::router(app).await.unwrap())
+            .await
+            .unwrap()
+    });
     let client = reqwest::Client::new();
     let post = |init: &str, action: &str| {
         client
@@ -72,8 +75,11 @@ async fn signed_onboarding_routes_distinguish_fresh_accounts_and_reject_invalid_
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/api/mini", listener.local_addr().unwrap());
     let origin = app.origin.clone();
-    let server =
-        tokio::spawn(async move { axum::serve(listener, web::router(app)).await.unwrap() });
+    let server = tokio::spawn(async move {
+        axum::serve(listener, web::router(app).await.unwrap())
+            .await
+            .unwrap()
+    });
     let client = reqwest::Client::new();
     let post = |init: &str, action: &str, data: Value| {
         client

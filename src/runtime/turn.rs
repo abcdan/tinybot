@@ -944,7 +944,7 @@ async fn run_turn(
                         &app.vault,
                         task,
                         &action,
-                        &observation.to_string(),
+                        &crate::security::sorted_json(observation),
                         saved
                             .as_ref()
                             .map(|(key, evidence)| (key.as_str(), evidence.as_str())),

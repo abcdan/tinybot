@@ -98,7 +98,9 @@ impl MiniFixture {
         let owner = signed_mini_init(&app, 1);
         let other = signed_mini_init(&app, 2);
         let server = tokio::spawn(async move {
-            axum::serve(listener, web::router(app)).await.unwrap();
+            axum::serve(listener, web::router(app).await.unwrap())
+                .await
+                .unwrap();
         });
         Self {
             client: reqwest::Client::new(),

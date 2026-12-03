@@ -180,6 +180,7 @@ async fn main() -> Result<()> {
         },
         tools: runtime::tools(),
     });
+    let router = web::router(app.clone()).await?;
     let telegram = Arc::new(channel::Telegram::new(token, origin_string)?);
     tokio::spawn(channel::listen(app.clone(), operator, telegram.clone()));
     tokio::spawn(channel::outbox(app.clone(), telegram.clone()));
@@ -191,7 +192,7 @@ async fn main() -> Result<()> {
         .parse()?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address,"TinyBot is ready");
-    axum::serve(listener, web::router(app))
+    axum::serve(listener, router)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })

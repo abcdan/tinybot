@@ -2,11 +2,12 @@ use crate::{
     App,
     workers::{WorkerHealth, valid_release},
 };
-use axum::{Json, extract::State, http::StatusCode, response::IntoResponse};
+use axum::{Json, http::StatusCode};
+use laravel::{container::Inject, http::IntoResponse};
 use serde_json::json;
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
-pub(super) async fn ready(State(app): State<Arc<App>>) -> impl IntoResponse {
+pub(super) async fn ready(app: Inject<App>) -> impl IntoResponse {
     let (database, (browser, sandbox)) = tokio::join!(
         tokio::time::timeout(
             Duration::from_secs(2),

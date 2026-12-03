@@ -6,14 +6,13 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::State,
     http::{HeaderMap, header},
 };
+use laravel::container::Inject;
 use serde_json::json;
-use std::sync::Arc;
 
 pub(super) async fn import_codex(
-    State(app): State<Arc<App>>,
+    app: Inject<App>,
     headers: HeaderMap,
     Json(mut profile): Json<Profile>,
 ) -> Api {

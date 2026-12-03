@@ -61,7 +61,7 @@ async fn retained_uploads_and_versioned_results_download_without_reexecution() {
             .unwrap();
     assert_eq!(outcomes, 2);
 
-    let mut router = web::router(app.clone());
+    let mut router = web::router(app.clone()).await.unwrap();
     let request = |user, action, data| {
         Request::post("/api/mini")
             .header("origin", &app.origin)
