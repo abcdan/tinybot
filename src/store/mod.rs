@@ -56,7 +56,7 @@ use anyhow::Result;
 use serde::Serialize;
 use sqlx::{
     FromRow, SqlitePool,
-    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
+    sqlite::{SqliteConnectOptions, SqliteJournalMode},
 };
 use std::{path::Path, time::Duration};
 
@@ -107,19 +107,22 @@ pub struct Outbound {
     pub reply_to_message_id: Option<i64>,
 }
 
+pub fn options(path: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .foreign_keys(true)
+        .busy_timeout(Duration::from_secs(8))
+        .pragma("secure_delete", "ON")
+        .pragma("temp_store", "MEMORY")
+}
+
+#[cfg(test)]
 pub async fn open(path: &Path) -> Result<SqlitePool> {
-    let db = SqlitePoolOptions::new()
+    let db = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(8)
-        .connect_with(
-            SqliteConnectOptions::new()
-                .filename(path)
-                .create_if_missing(true)
-                .journal_mode(SqliteJournalMode::Wal)
-                .foreign_keys(true)
-                .busy_timeout(Duration::from_secs(8))
-                .pragma("secure_delete", "ON")
-                .pragma("temp_store", "MEMORY"),
-        )
+        .connect_with(options(path))
         .await?;
     sqlx::migrate!().run(&db).await?;
     Ok(db)

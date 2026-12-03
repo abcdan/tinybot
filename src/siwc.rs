@@ -18,7 +18,7 @@ const ISSUER: &str = "https://auth.openai.com";
 const TOKEN_URL: &str = "https://auth.openai.com/api/accounts/oauth/token";
 const DIRECT: &str = "chatgpt.tokens.use.direct";
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, laravel::validation::Validate)]
 pub struct Profile {
     pub client_id: String,
     pub access_token: String,

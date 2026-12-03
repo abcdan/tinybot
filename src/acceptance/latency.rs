@@ -52,6 +52,41 @@ impl ChannelAdapter for TelegramFixture {
 }
 
 #[tokio::test]
+async fn laravel_ticks_process_a_telegram_update_through_the_durable_outbox() {
+    let db = fixture().await;
+    let app = Arc::new(app_with_model(&db, Arc::new(BriefReply)));
+    let (updates, inbound) = mpsc::unbounded_channel();
+    let (replies, mut delivered) = mpsc::unbounded_channel();
+    let adapter: Arc<dyn ChannelAdapter> = Arc::new(TelegramFixture {
+        inbound: Mutex::new(inbound),
+        replies,
+    });
+    let application = crate::application::builder(&app.origin)
+        .unwrap()
+        .with_services(move |services| {
+            services.instance_as(app);
+            services.instance_as(adapter);
+        })
+        .create();
+    updates
+        .send(vec![Inbound::Message {
+            external_id: 1,
+            user: "1".into(),
+            text: "What is Vulkan?".into(),
+            telegram_message_id: Some(1),
+            reply: None,
+        }])
+        .unwrap();
+    for tick in ["telegram:poll", "chief:0", "outbox:0"] {
+        application.tick(tick).await.unwrap();
+    }
+    assert_eq!(
+        delivered.try_recv().unwrap(),
+        ("1".into(), "A fixture explanation.".into())
+    );
+}
+
+#[tokio::test]
 async fn telegram_ingress_and_delivery_wake_workers_before_their_fallback_polls() {
     let db = fixture().await;
     let app = Arc::new(app_with_model(&db, Arc::new(BriefReply)));

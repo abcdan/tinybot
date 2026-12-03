@@ -7,17 +7,11 @@ mod state;
 
 use crate::App;
 use accounts::import_codex;
-use axum::{
-    Json, Router,
-    extract::Query,
-    http::{HeaderMap, HeaderValue, StatusCode, header},
-    middleware::{self, Next},
-    response::{Html, Response},
-};
+use laravel::view::Html;
 use laravel::{
     container::Inject,
     http::{
-        IntoResponse,
+        HeaderMap, IntoResponse, Json, Query, StatusCode, header,
         middleware::{
             ConvertEmptyStringsToNull, LimitBody, LimitUploads, SpoofMethods, TrimStrings,
         },
@@ -26,19 +20,14 @@ use laravel::{
 pub(crate) use mini::chief_operation;
 use mini::mini;
 use serde_json::{Value, json};
-use std::{collections::HashMap, sync::Arc};
 
-pub async fn router(app: Arc<App>) -> anyhow::Result<Router> {
-    let origin = url::Url::parse(&app.origin)?;
-    let host = origin
-        .host_str()
-        .ok_or_else(|| anyhow::anyhow!("missing TinyBot host"))?
-        .to_owned();
-    let application = laravel::Application::configure()
-        .with_env("APP_URL", app.origin.clone())
+pub(crate) fn configure(
+    builder: laravel::foundation::ApplicationBuilder,
+    host: String,
+) -> laravel::foundation::ApplicationBuilder {
+    builder
         .with_config(|config, _| config.cors.paths.clear())
         .with_middleware(move |middleware, _| {
-            // Keep the method and signed input exactly as submitted.
             middleware
                 .remove::<SpoofMethods>()
                 .remove::<TrimStrings>()
@@ -46,22 +35,31 @@ pub async fn router(app: Arc<App>) -> anyhow::Result<Router> {
             middleware
                 .append(LimitBody::bytes(96_000))
                 .append(LimitUploads::bytes(96_000));
+            middleware.prepend(TelegramHeaders);
             middleware.trust_hosts([host.as_str(), "localhost", "127.0.0.1", "[::1]"]);
         })
-        .with_services(move |services| {
-            services.instance_as(app);
+        .with_errors(|errors, _| {
+            errors.respond(|response, _, request| {
+                headers(response, matches!(request.path(), "/" | "/mini"))
+            });
         })
         .with_routing(|routing, _| {
             routing.routes(routes);
+        })
+}
+
+#[cfg(test)]
+pub async fn router(app: std::sync::Arc<App>) -> anyhow::Result<axum::Router> {
+    let application = crate::application::builder(&app.origin)?
+        .with_services(move |services| {
+            services.instance_as(app);
         })
         .try_create()?;
     application
         .boot()
         .await
-        .map_err(|error| anyhow::anyhow!("Laravel boot failed: {error}"))?;
-    Ok(application
-        .into_router()
-        .layer(middleware::from_fn(headers)))
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    Ok(application.into_router())
 }
 
 fn routes(route: &mut laravel::routing::Router) {
@@ -169,33 +167,40 @@ fn routes(route: &mut laravel::routing::Router) {
     });
 }
 
-async fn mini_page() -> Html<&'static str> {
-    Html(include_str!("../../web/mini.html"))
+async fn mini_page() -> Html {
+    Html::raw(include_str!("../../web/mini.html"))
 }
 
 fn asset(kind: &'static str, body: &'static str) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, kind)], body)
 }
 
-async fn headers(request: axum::extract::Request, next: Next) -> Response {
-    let is_mini = matches!(request.uri().path(), "/" | "/mini");
-    let mut response = next.run(request).await;
+struct TelegramHeaders;
+
+impl laravel::http::Middleware for TelegramHeaders {
+    async fn handle(
+        &self,
+        request: laravel::http::Request,
+        next: laravel::http::Next,
+    ) -> laravel::Result<laravel::http::Response> {
+        let is_mini = matches!(request.uri().path(), "/" | "/mini");
+        Ok(headers(next.run(request).await, is_mini))
+    }
+}
+
+fn headers(response: laravel::http::Response, is_mini: bool) -> laravel::http::Response {
     let csp = if is_mini {
         "default-src 'none'; script-src 'self' https://telegram.org; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://web.telegram.org"
     } else {
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     };
-    let headers = response.headers_mut();
-    for (key, value) in [
+    response.with_headers([
         ("content-security-policy", csp),
         ("cache-control", "no-store"),
         ("referrer-policy", "no-referrer"),
         ("x-content-type-options", "nosniff"),
         ("strict-transport-security", "max-age=31536000"),
-    ] {
-        headers.insert(key, HeaderValue::from_static(value));
-    }
-    response
+    ])
 }
 
 async fn health(app: Inject<App>) -> impl IntoResponse {
@@ -241,13 +246,17 @@ fn origin(app: &App, headers: &HeaderMap) -> std::result::Result<(), ApiError> {
     }
 }
 
-async fn oauth(
-    app: Inject<App>,
-    Query(query): Query<HashMap<String, String>>,
-) -> Html<&'static str> {
-    let state = query.get("state").filter(|state| state.len() == 43);
-    let code = query.get("code").filter(|code| code.len() < 8192);
-    let issuer = query.get("iss").filter(|issuer| issuer.len() <= 2048);
+#[laravel::query]
+struct OAuthCallback {
+    state: Option<String>,
+    code: Option<String>,
+    iss: Option<String>,
+}
+
+async fn oauth(app: Inject<App>, Query(query): Query<OAuthCallback>) -> Html {
+    let state = query.state.as_ref().filter(|state| state.len() == 43);
+    let code = query.code.as_ref().filter(|code| code.len() < 8192);
+    let issuer = query.iss.as_ref().filter(|issuer| issuer.len() <= 2048);
     match state {
         Some(state)
             if app
@@ -257,11 +266,11 @@ async fn oauth(
                 .is_ok()
                 && code.is_some() =>
         {
-            Html(
+            Html::raw(
                 "<!doctype html><meta charset=utf-8><title>TinyBot</title><p>Connector verified. You can return to Telegram.</p>",
             )
         }
-        _ => Html(
+        _ => Html::raw(
             "<!doctype html><meta charset=utf-8><title>TinyBot</title><p>Connection wasn’t completed. Return to TinyBot in Telegram to retry or enter an API token.</p>",
         ),
     }

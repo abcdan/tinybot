@@ -16,11 +16,10 @@ use std::{
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
-    time::{self, MissedTickBehavior},
+    time,
 };
 use tokio_rustls::{TlsConnector, client::TlsStream};
 
-const POLL_INTERVAL: Duration = Duration::from_secs(15);
 const MAILBOX_TIMEOUT: Duration = Duration::from_secs(30);
 const UID_WINDOW: u32 = 1000;
 const MAX_MESSAGES: usize = 10;
@@ -35,29 +34,24 @@ static IMAP_TLS: LazyLock<TlsConnector> = LazyLock::new(|| {
     ))
 });
 
-pub async fn run(app: Arc<App>) {
-    let mut ticker = time::interval(POLL_INTERVAL);
-    ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    loop {
-        ticker.tick().await;
-        let mailboxes = match mail::poll_mailboxes(&app.db, &app.vault).await {
-            Ok(mailboxes) => mailboxes,
-            Err(_) => {
-                tracing::warn!("Could not read IMAP poll queue");
-                continue;
-            }
-        };
+pub async fn poll(app: &App) {
+    let mailboxes = match mail::poll_mailboxes(&app.db, &app.vault).await {
+        Ok(mailboxes) => mailboxes,
+        Err(_) => {
+            tracing::warn!("Could not read IMAP poll queue");
+            return;
+        }
+    };
 
-        stream::iter(mailboxes)
-            .for_each_concurrent(8, |mailbox| async {
-                match time::timeout(MAILBOX_TIMEOUT, poll_mailbox(&app, mailbox)).await {
-                    Ok(Ok(())) => {}
-                    Ok(Err(_)) => tracing::debug!("Could not poll an IMAP folder"),
-                    Err(_) => tracing::debug!("IMAP folder polling timed out"),
-                }
-            })
-            .await;
-    }
+    stream::iter(mailboxes)
+        .for_each_concurrent(8, |mailbox| async {
+            match time::timeout(MAILBOX_TIMEOUT, poll_mailbox(app, mailbox)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => tracing::debug!("Could not poll an IMAP folder"),
+                Err(_) => tracing::debug!("IMAP folder polling timed out"),
+            }
+        })
+        .await;
 }
 
 async fn connect(

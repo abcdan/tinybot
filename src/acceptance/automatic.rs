@@ -159,13 +159,15 @@ async fn connection_policy_migration_preserves_old_accounts_and_enables_new_conn
     .await
     .unwrap();
     for table in ["connectors", "mail_accounts"] {
-        sqlx::query(&format!("INSERT INTO {table}(id) VALUES('new')"))
-            .execute(&db)
-            .await
-            .unwrap();
-        let modes: Vec<(String, bool)> = sqlx::query_as(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO {table}(id) VALUES('new')"
+        )))
+        .execute(&db)
+        .await
+        .unwrap();
+        let modes: Vec<(String, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT id,automatic_actions FROM {table} ORDER BY id"
-        ))
+        )))
         .fetch_all(&db)
         .await
         .unwrap();

@@ -33,7 +33,7 @@ pub(crate) async fn can_plan<'a>(
     db: impl Executor<'a, Database = Sqlite>,
     task: &Task,
 ) -> Result<bool> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(const_format::formatcp!(
         "SELECT EXISTS(SELECT 1 FROM tasks t WHERE {PRIVATE_RUNNING})"
     ))
     .bind(&task.id)
@@ -183,7 +183,7 @@ pub(crate) async fn finish_read(
     requests::finish_action_in(&mut tx, task, action, full_result, false).await?;
     if let Some((key, observation)) = verified {
         let ciphertext = vault.seal(&binding(task, key), observation.as_bytes())?;
-        sqlx::query(&format!(
+        sqlx::query(const_format::formatcp!(
             "INSERT INTO task_verified_reads(task,revision,lookup_key,recorded_at,ciphertext)
              SELECT t.id,t.revision,?4,?5,?6 FROM tasks t WHERE {PRIVATE_RUNNING}
              ON CONFLICT(task,revision,lookup_key) DO UPDATE
@@ -203,7 +203,7 @@ pub(crate) async fn finish_read(
 }
 
 pub(crate) async fn read_cache(db: &SqlitePool, vault: &Vault, task: &Task) -> Result<ReadCache> {
-    let rows: Vec<(String, i64, Option<String>)> = sqlx::query_as(&format!(
+    let rows: Vec<(String, i64, Option<String>)> = sqlx::query_as(const_format::formatcp!(
         "SELECT v.lookup_key,v.recorded_at,
              CASE WHEN row_number() OVER (ORDER BY v.id DESC)<=3 THEN v.ciphertext END
          FROM task_verified_reads v JOIN tasks t ON t.id=v.task AND t.revision=v.revision
@@ -234,7 +234,7 @@ pub(crate) async fn cached_read(
     task: &Task,
     key: &str,
 ) -> Result<Option<Value>> {
-    let saved: Option<(i64, String)> = sqlx::query_as(&format!(
+    let saved: Option<(i64, String)> = sqlx::query_as(const_format::formatcp!(
         "SELECT v.recorded_at,v.ciphertext FROM task_verified_reads v
          JOIN tasks t ON t.id=v.task AND t.revision=v.revision
          WHERE {PRIVATE_RUNNING} AND v.lookup_key=?4"

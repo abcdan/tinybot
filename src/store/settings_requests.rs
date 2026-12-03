@@ -56,7 +56,7 @@ pub(crate) async fn permitted(db: &SqlitePool, task: &Task) -> Result<bool> {
 }
 
 async fn permitted_on<'a>(db: impl Executor<'a, Database = Sqlite>, task: &Task) -> Result<bool> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(const_format::formatcp!(
         "SELECT EXISTS(SELECT 1 FROM tasks t WHERE t.id=? AND t.user=?
          AND t.revision=? AND t.state='running' AND {TASK_SCOPE}
          AND NOT EXISTS(SELECT 1 FROM settings_rollbacks WHERE task=t.id))"
@@ -180,7 +180,7 @@ async fn waiting<'a>(
     user: &str,
     request: &str,
 ) -> Result<Option<Pending>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(const_format::formatcp!(
         "SELECT p.* FROM pending p JOIN tasks t ON t.id=p.task AND t.user=p.user
          WHERE p.id=? AND p.user=? AND p.state='waiting' AND p.expires>=?
            AND p.kind IN ('settings-form','settings-approve')

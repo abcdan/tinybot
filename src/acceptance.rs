@@ -5,10 +5,11 @@ use crate::{
     security::now,
     store::Task,
 };
+use anyhow::Result;
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use sqlx::sqlite::SqlitePoolOptions;
-use std::collections::BTreeMap;
+use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::sync::Notify;
 
 mod agent_media;
@@ -358,6 +359,7 @@ async fn telegram_mini_app_launches_at_the_origin_and_requires_signed_access() {
         .await
         .unwrap();
     assert_eq!(oversized.status(), 413);
+    assert_eq!(oversized.headers()["cache-control"], "no-store");
 
     for (init, origin, status) in [
         ("", origin.as_str(), 403),

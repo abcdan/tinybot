@@ -50,7 +50,7 @@ pub(super) async fn schedule(
     message: i64,
     already_working: bool,
 ) -> Result<()> {
-    let revision: Option<i64> = sqlx::query_scalar(&format!(
+    let revision: Option<i64> = sqlx::query_scalar(const_format::formatcp!(
         "SELECT t.revision FROM tasks t JOIN users u ON u.id=t.user
          WHERE t.id=? AND t.user=? AND {CHAT_SCOPE} AND {ACTIVE}"
     ))
@@ -113,7 +113,7 @@ pub(crate) async fn claim(db: &SqlitePool) -> Result<Option<Generation>> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     // A generation lease can be reclaimed after a worker or process stops.
     // Expired, superseded, and already acknowledged requests never reach the model.
-    sqlx::query(&format!(
+    sqlx::query(const_format::formatcp!(
         "UPDATE outbox SET state='failed',body='',button=NULL
          WHERE button LIKE 'ack-generate/%' AND state IN ('queued','generating') AND retry_at<=?
            AND NOT EXISTS(SELECT 1 {CANDIDATE_JOIN}
@@ -123,7 +123,7 @@ pub(crate) async fn claim(db: &SqlitePool) -> Result<Option<Generation>> {
     .bind(time)
     .execute(&mut *tx)
     .await?;
-    let mut generation: Option<Generation> = sqlx::query_as(&format!(
+    let mut generation: Option<Generation> = sqlx::query_as(const_format::formatcp!(
         "SELECT o.id,t.id AS task,t.user,t.revision,e.body AS request,t.state='queued' AS queued,e.id AS event,
                 e.acknowledged=1 AS followup
          {CANDIDATE_JOIN} WHERE {CHAT_SCOPE} AND {ACTIVE} AND {CANDIDATE_SCOPE}
@@ -149,7 +149,7 @@ pub(crate) async fn claim(db: &SqlitePool) -> Result<Option<Generation>> {
 
 pub(crate) async fn retry_for_evidence(db: &SqlitePool, generation: &Generation) -> Result<bool> {
     let retry_at = now() + EVIDENCE_RECHECK;
-    let changed = sqlx::query(&format!(
+    let changed = sqlx::query(const_format::formatcp!(
         "UPDATE outbox SET state='queued',retry_at=?
          WHERE id=? AND user=? AND task=? AND state='generating' AND retry_at=?
            AND EXISTS(SELECT 1 {CANDIDATE_JOIN}
@@ -180,7 +180,7 @@ pub(crate) async fn finish(
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let suffix = if generation.followup { "/followup" } else { "" };
     let button = format!("{WAIT_PREFIX}{}{suffix}", generation.revision);
-    let current: Option<(String, i64)> = sqlx::query_as(&format!(
+    let current: Option<(String, i64)> = sqlx::query_as(const_format::formatcp!(
         "SELECT t.state,e.telegram_message_id {CANDIDATE_JOIN}
          WHERE {CHAT_SCOPE} AND {ACTIVE} AND {CANDIDATE_SCOPE} AND o.id=? AND o.user=? AND o.task=?
            AND o.state='generating' AND o.retry_at=? AND o.button=? AND t.revision=?
@@ -258,7 +258,7 @@ pub(crate) async fn finish(
 }
 
 pub(crate) async fn ready(db: &SqlitePool, item: &Outbound) -> Result<bool> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(const_format::formatcp!(
         "SELECT EXISTS(SELECT 1 {CANDIDATE_JOIN}
          WHERE {CHAT_SCOPE} AND {CANDIDATE_SCOPE} AND o.id=? AND o.user=? AND o.task=?
            AND o.state='sending' AND o.button=?

@@ -7,7 +7,7 @@ const RESULT_PENDING: &str =
     AND json_array_length(r.results)>=json_array_length(r.steps)";
 
 pub(crate) async fn previous(db: &SqlitePool, task: &Task) -> Result<Option<String>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(const_format::formatcp!(
         "SELECT e.body FROM schedule_runs r JOIN tasks t ON t.id=r.task
          JOIN schedule_runs previous ON previous.schedule=r.schedule AND previous.schedule_revision=r.schedule_revision
            AND previous.task<>r.task AND previous.started_at<=r.started_at
@@ -30,7 +30,7 @@ pub(crate) async fn record_result(
     task: &Task,
     event: i64,
 ) -> Result<()> {
-    sqlx::query(&format!(
+    sqlx::query(const_format::formatcp!(
         "UPDATE schedule_runs AS r SET result_event=? WHERE r.task=? AND {RESULT_PENDING}
          AND (r.notify_changes=1 OR (r.trigger='manual' AND EXISTS(
            SELECT 1 FROM schedules s WHERE s.id=r.schedule AND s.notify_changes=1
@@ -45,7 +45,7 @@ pub(crate) async fn record_result(
 
 pub(crate) async fn unchanged(db: &SqlitePool, task: &Task) -> Result<bool> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let changed = sqlx::query(&format!(
+    let changed = sqlx::query(const_format::formatcp!(
         "UPDATE tasks SET state='idle',updated=? WHERE id=? AND user=? AND revision=? AND state='running'
          AND EXISTS(SELECT 1 FROM schedule_runs r WHERE r.task=tasks.id AND r.notify_changes=1 AND {RESULT_PENDING})
          AND EXISTS(SELECT 1 FROM users u WHERE u.id=tasks.user AND u.suspended_at IS NULL)",

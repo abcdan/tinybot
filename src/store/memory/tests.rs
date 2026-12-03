@@ -440,7 +440,10 @@ async fn migration_preserves_private_notes_and_the_published_revocation_path() {
     let db = database().await;
     let migrator = sqlx::migrate!();
     for migration in migrator.iter().filter(|migration| migration.version < 14) {
-        sqlx::raw_sql(&migration.sql).execute(&db).await.unwrap();
+        sqlx::raw_sql(migration.sql.clone())
+            .execute(&db)
+            .await
+            .unwrap();
     }
     for user in ["owner", "guest"] {
         store::seed(&db, user).await.unwrap();
@@ -463,7 +466,10 @@ async fn migration_preserves_private_notes_and_the_published_revocation_path() {
     .unwrap();
     let guest = running(&db, "guest", Some("one")).await;
     for migration in migrator.iter().filter(|migration| migration.version >= 14) {
-        sqlx::raw_sql(&migration.sql).execute(&db).await.unwrap();
+        sqlx::raw_sql(migration.sql.clone())
+            .execute(&db)
+            .await
+            .unwrap();
     }
 
     let (notes, _) = entries(&db, "owner", MemoryScope::Chief, None, None)

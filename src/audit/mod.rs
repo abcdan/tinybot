@@ -443,10 +443,10 @@ struct Session {
 pub(crate) async fn sessions(db: &SqlitePool, user: &str, before: Option<i64>) -> Result<Value> {
     let cutoff = now() - RETENTION;
     let mut tx = db.begin().await?;
-    let sql = format!(
+    let sql = const_format::formatcp!(
         "{SESSION_FIELDS} {VISIBLE_SESSIONS} AND (? IS NULL OR s.id<?) ORDER BY s.id DESC LIMIT ?"
     );
-    let mut rows: Vec<Session> = sqlx::query_as(&sql)
+    let mut rows: Vec<Session> = sqlx::query_as(sql)
         .bind(user)
         .bind(cutoff)
         .bind(before)
@@ -510,8 +510,8 @@ async fn session_snapshot(
 ) -> Result<(Session, Vec<Entry>, Value, Value)> {
     let cutoff = now() - RETENTION;
     let mut tx = db.begin().await?;
-    let sql = format!("{SESSION_FIELDS} {VISIBLE_SESSIONS} AND s.id=?");
-    let session: Session = sqlx::query_as(&sql)
+    let sql = const_format::formatcp!("{SESSION_FIELDS} {VISIBLE_SESSIONS} AND s.id=?");
+    let session: Session = sqlx::query_as(sql)
         .bind(user)
         .bind(cutoff)
         .bind(id)

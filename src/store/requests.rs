@@ -15,7 +15,7 @@ pub(super) async fn list_requests_in<'a>(
     user: &str,
     task: Option<&str>,
 ) -> Result<Vec<Pending>> {
-    Ok(sqlx::query_as(&format!("SELECT p.* FROM pending p JOIN tasks t ON t.id=p.task AND t.user=p.user
+    Ok(sqlx::query_as(const_format::formatcp!("SELECT p.* FROM pending p JOIN tasks t ON t.id=p.task AND t.user=p.user
         WHERE p.user=? AND p.state='waiting' AND p.expires>=? AND p.kind IN ('approve','form','form-submit','agent-spec','elicitation','email-send','settings-form','settings-approve')
         AND t.state='waiting' AND t.revision=p.revision AND (? IS NULL OR p.task=?)
         AND EXISTS(SELECT 1 FROM users u WHERE u.id=t.user AND u.suspended_at IS NULL)
@@ -296,7 +296,7 @@ async fn respond_to_request(
     let approve = decision != McpApprovalDecision::Deny;
     let state = if approve { "approved" } else { "denied" };
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let entry: Pending = sqlx::query_as(&format!("UPDATE pending SET state=? WHERE id=? AND user=? AND expires>=?
+    let entry: Pending = sqlx::query_as(const_format::formatcp!("UPDATE pending SET state=? WHERE id=? AND user=? AND expires>=?
         AND state='waiting' AND (kind IN ('approve','form-submit','email-send') OR (kind IN ('agent-spec','form','elicitation','settings-form','settings-approve') AND ?='denied')) AND EXISTS
         (SELECT 1 FROM tasks t WHERE t.id=pending.task AND t.user=pending.user AND t.revision=pending.revision AND t.state='waiting'
         AND (pending.kind NOT IN ('settings-form','settings-approve') OR ({}))
@@ -448,7 +448,7 @@ async fn claim_next_outbox(db: &SqlitePool, order_delivery: bool) -> Result<Opti
     let wait_prefix_len = wait_prefix.len() as i64;
 
     // The fallback poll can check an idle or blocked queue without taking SQLite's writer lock.
-    let ready: bool = sqlx::query_scalar(&format!("SELECT EXISTS({NEXT_OUTBOX})"))
+    let ready: bool = sqlx::query_scalar(const_format::formatcp!("SELECT EXISTS({NEXT_OUTBOX})"))
         .bind(time)
         .bind(wait_prefix_len)
         .bind(wait_prefix)
@@ -460,7 +460,7 @@ async fn claim_next_outbox(db: &SqlitePool, order_delivery: bool) -> Result<Opti
     }
 
     // Recheck eligibility during the atomic claim, since another worker may claim the next row.
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(const_format::formatcp!(
         "UPDATE outbox SET state='sending' WHERE id=({NEXT_OUTBOX})
          RETURNING id,user,agent,task,body,button,widget,reaction_event,reply_to_message_id",
     ))

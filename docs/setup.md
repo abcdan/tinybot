@@ -245,9 +245,13 @@ If the original key is lost, reconnect the affected accounts.
 Back up the AnythingMCP PostgreSQL data and generated secret volumes if you
 use the gateway. Restore them together to retain gateway accounts and access.
 
-## HTTP application
+## Laravel Rust application
 
-`tinybot serve` boots Laravel Rust and registers the shared TinyBot services before starting the Telegram and background workers. Laravel routes serve the Mini App, health checks, routine webhooks, and OAuth endpoints on `TINYBOT_LISTEN`. Task, approval, and outbox data continue to use the SQLite database configured by `TINYBOT_DB`.
+`tinybot serve` boots the Laravel application, opens its SQLite connection, migrates the database, and recovers interrupted work before accepting requests. Laravel runs the HTTP server and schedules the Telegram poller, Chief workers, outbox delivery, progress updates, IMAP polling, and routine dispatch. Task revisions, approvals, and delivery receipts share the existing SQLite transactions. The isolated browser, Python sandbox, and MCP stdio workers communicate over their existing Unix sockets.
+
+Keep the existing `TINYBOT_DB`, encryption key, and Telegram settings when upgrading. The first boot checks the numbered SQL migrations against the existing SQLx journal and records the baseline in Laravel's migrations table. Add subsequent numbered Laravel migrations under `migrations/laravel/`. Back up the database before upgrading.
+
+Use `tinybot route:list` to see the registered HTTP routes and `tinybot migrate:status` to inspect the Laravel migration journal. `tinybot backup PATH`, `tinybot check-backup PATH`, and `tinybot generate-key` can run without Telegram credentials.
 
 ## Verify a local change
 

@@ -5,11 +5,8 @@ use crate::{
     security::telegram_user,
 };
 use anyhow::{Context, Result, bail};
-use axum::{
-    Json,
-    http::{HeaderMap, StatusCode},
-};
 use laravel::container::Inject;
+use laravel::http::{HeaderMap, Json, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -26,7 +23,7 @@ mod sharing;
 mod task_views;
 mod tasks;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, laravel::validation::Validate)]
 pub(super) struct Mini {
     init: String,
     action: String,

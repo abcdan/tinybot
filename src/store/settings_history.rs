@@ -109,7 +109,7 @@ pub(super) async fn expire_reviews(tx: &mut Transaction<'_, Sqlite>) -> Result<(
 
 pub(crate) async fn list(db: &SqlitePool, user: &str, before: Option<i64>) -> Result<Value> {
     let mut tx = db.begin().await?;
-    let rows: Vec<Record> = sqlx::query_as(&format!(
+    let rows: Vec<Record> = sqlx::query_as(const_format::formatcp!(
         "{RECORDS} AND (? IS NULL OR h.id<?) ORDER BY h.id DESC LIMIT ?"
     ))
     .bind(user)
@@ -162,7 +162,7 @@ pub(super) async fn restore_target(
     id: i64,
     current: &Snapshot,
 ) -> Result<BTreeMap<Key, String>> {
-    let original: Record = sqlx::query_as(&format!("{RECORDS} AND h.id=?"))
+    let original: Record = sqlx::query_as(const_format::formatcp!("{RECORDS} AND h.id=?"))
         .bind(user)
         .bind(now() - RETENTION)
         .bind(id)

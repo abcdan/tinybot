@@ -184,9 +184,9 @@ impl Tool for ManageAccount {
                 let mut tx = app.db.begin_with("BEGIN IMMEDIATE").await?;
                 let mut count = 0;
                 for table in ["connectors", "mail_accounts"] {
-                    count += sqlx::query(&format!(
+                    count += sqlx::query(sqlx::AssertSqlSafe(format!(
                         "UPDATE {table} SET automatic_actions=? WHERE owner=? AND (id=? OR ?='all')"
-                    ))
+                    )))
                     .bind(automatic)
                     .bind(user)
                     .bind(id)

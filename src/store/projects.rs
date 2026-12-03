@@ -133,7 +133,7 @@ const SPACES: &str = "SELECT p.id,p.title,m.role,p.revision,m.joined_at IS NOT N
     WHERE m.user=?";
 
 pub(crate) async fn list(db: &SqlitePool, user: &str) -> Result<Vec<Space>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(const_format::formatcp!(
         "{SPACES} ORDER BY m.joined_at IS NOT NULL,p.title,p.id"
     ))
     .bind(user)
@@ -165,12 +165,14 @@ pub(crate) async fn create(db: &SqlitePool, user: &str, title: &str) -> Result<S
 }
 
 async fn space(tx: &mut Transaction<'_, Sqlite>, user: &str, project: &str) -> Result<Space> {
-    Ok(sqlx::query_as(&format!("{SPACES} AND p.id=?"))
-        .bind(user)
-        .bind(project)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or(ProjectError::Unavailable)?)
+    Ok(
+        sqlx::query_as(const_format::formatcp!("{SPACES} AND p.id=?"))
+            .bind(user)
+            .bind(project)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or(ProjectError::Unavailable)?,
+    )
 }
 
 async fn joined(tx: &mut Transaction<'_, Sqlite>, user: &str, project: &str) -> Result<Space> {

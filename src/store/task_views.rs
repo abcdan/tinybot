@@ -31,7 +31,7 @@ pub(crate) async fn start_new(
     task: &str,
     revision: i64,
 ) -> Result<bool> {
-    Ok(sqlx::query(&format!(
+    Ok(sqlx::query(const_format::formatcp!(
         "UPDATE users SET active_task=NULL WHERE id=? AND active_task=? AND EXISTS(
          SELECT 1 FROM tasks t WHERE {VISIBLE} AND t.id=users.active_task
          AND t.revision=? AND t.state NOT IN ('cancelled','completed'))"
@@ -47,7 +47,7 @@ pub(crate) async fn start_new(
 }
 
 pub(crate) async fn telegram_task(db: &SqlitePool, user: &str) -> Result<Option<TaskView>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(const_format::formatcp!(
         "SELECT {FIELDS} FROM tasks t JOIN users selected ON selected.active_task=t.id
          WHERE {VISIBLE} AND selected.id=t.user AND t.state NOT IN ('cancelled','completed')"
     ))
@@ -97,7 +97,7 @@ pub(crate) struct TaskDetail {
 }
 
 pub(crate) async fn recent(db: &SqlitePool, user: &str) -> Result<Vec<TaskView>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(const_format::formatcp!(
         "SELECT {FIELDS} FROM tasks t WHERE {VISIBLE}
          ORDER BY t.state IN ('completed','cancelled'),t.updated DESC,t.id LIMIT 40"
     ))
@@ -107,7 +107,7 @@ pub(crate) async fn recent(db: &SqlitePool, user: &str) -> Result<Vec<TaskView>>
 }
 
 pub(crate) async fn open_overview(db: &SqlitePool, task: &Task) -> Result<Vec<(String, String)>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(const_format::formatcp!(
         "SELECT t.title,CASE WHEN t.id=? THEN 'idle' ELSE t.state END
          FROM tasks t WHERE {VISIBLE} AND t.state IN ('idle','blocked','queued','running','waiting','setup','uncertain')
            AND (t.id<>? OR EXISTS(SELECT 1 FROM events first WHERE first.task=t.id AND first.role='user'
@@ -123,7 +123,7 @@ pub(crate) async fn open_overview(db: &SqlitePool, task: &Task) -> Result<Vec<(S
 
 pub(crate) async fn detail(db: &SqlitePool, user: &str, id: &str) -> Result<Option<TaskDetail>> {
     let mut tx = db.begin().await?;
-    let task: Option<TaskView> = sqlx::query_as(&format!(
+    let task: Option<TaskView> = sqlx::query_as(const_format::formatcp!(
         "SELECT {FIELDS} FROM tasks t WHERE {VISIBLE} AND t.id=?"
     ))
     .bind(user)
@@ -218,7 +218,7 @@ pub(crate) async fn search_in_scope(
     offset: i64,
     completed_only: bool,
 ) -> Result<Vec<TaskView>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(const_format::formatcp!(
         "SELECT {FIELDS} FROM tasks t WHERE {VISIBLE}
          AND (?=0 OR t.state='completed')
          AND (?='' OR instr(lower(t.title),lower(?))>0 OR instr(lower(t.summary),lower(?))>0
@@ -242,7 +242,7 @@ pub(super) async fn visible<'a>(
     user: &str,
     task: &str,
 ) -> Result<Option<Task>> {
-    Ok(sqlx::query_as(&format!(
+    Ok(sqlx::query_as(const_format::formatcp!(
         "SELECT t.* FROM tasks t WHERE {VISIBLE} AND t.id=?"
     ))
     .bind(user)

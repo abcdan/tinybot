@@ -369,7 +369,7 @@ const COMPACTION_SCOPE: &str = "t.id=?1 AND t.user=?2 AND t.revision=?3 AND t.su
         AND (a.owner=t.user OR EXISTS(SELECT 1 FROM grants g WHERE g.agent=a.id AND g.member=t.user))))";
 
 pub(crate) async fn can_compact(db: &SqlitePool, task: &Task) -> Result<bool> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(const_format::formatcp!(
         "SELECT EXISTS(SELECT 1 FROM tasks t WHERE {COMPACTION_SCOPE})"
     ))
     .bind(&task.id)
@@ -387,7 +387,7 @@ pub async fn compact(
     summary: &str,
 ) -> Result<Option<String>> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let changed = sqlx::query(&format!(
+    let changed = sqlx::query(const_format::formatcp!(
         "UPDATE tasks AS t SET summary=?5 WHERE {COMPACTION_SCOPE}"
     ))
     .bind(&task.id)

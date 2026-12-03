@@ -18,16 +18,49 @@ enum Dispatch {
     Skipped,
 }
 
-pub async fn listen(
-    app: std::sync::Arc<crate::App>,
-    operator: String,
-    adapter: std::sync::Arc<dyn ChannelAdapter>,
-) {
-    let db = &app.db;
+pub fn register_workers(ticks: &mut laravel::task::Ticks) {
+    use laravel::{container::Inject, foundation::Host, time::ToSpan};
+    let offset = Arc::new(tokio::sync::Mutex::new(0));
+    ticks
+        .every(
+            1.millisecond(),
+            move |app: Inject<crate::App>, telegram: Inject<dyn ChannelAdapter>| {
+                let offset = offset.clone();
+                async move {
+                    let mut cursor = offset.lock().await;
+                    poll(&app, &app.operator, &*telegram, &mut cursor).await;
+                }
+            },
+        )
+        .name("telegram:poll")
+        .immediately()
+        .when(Host::is_server);
+    for lane in 0..DELIVERY_WORKERS {
+        ticks
+            .every(
+                1.millisecond(),
+                |app: Inject<crate::App>, telegram: Inject<dyn ChannelAdapter>| async move {
+                    deliver_next(&app, &*telegram).await;
+                },
+            )
+            .name(format!("outbox:{lane}"))
+            .immediately()
+            .when(Host::is_server);
+    }
+}
+
+#[cfg(test)]
+pub async fn listen(app: Arc<crate::App>, operator: String, adapter: Arc<dyn ChannelAdapter>) {
     let mut offset = 0;
     loop {
-        let result = async {
-            let (messages, next) = adapter.receive(offset).await?;
+        poll(&app, &operator, &*adapter, &mut offset).await;
+    }
+}
+
+async fn poll(app: &crate::App, operator: &str, adapter: &dyn ChannelAdapter, offset: &mut i64) {
+    let db = &app.db;
+    let result = async {
+            let (messages, next) = adapter.receive(*offset).await?;
             for message in messages {
                 match message {
                     Inbound::Message {
@@ -60,14 +93,14 @@ pub async fn listen(
                                 app.delivery_ready.notify_one();
                                 continue;
                             }
-                            if show_invitation(db, &*adapter, &operator, external_id, &user, &text)
+                            if show_invitation(db, adapter, operator, external_id, &user, &text)
                                 .await?
                             {
                                 continue;
                             }
                             store::ingest_telegram_reply(
                                 db,
-                                &operator,
+                                operator,
                                 external_id,
                                 &user,
                                 &text,
@@ -76,18 +109,18 @@ pub async fn listen(
                             )
                             .await?;
                         } else {
-                            store::ingest(db, &operator, adapter.name(), external_id, &user, &text)
+                            store::ingest(db, operator, adapter.name(), external_id, &user, &text)
                                 .await?;
                         }
                     }
                     Inbound::Voice(received) => {
-                        voice::handle(&app, &operator, &*adapter, &received).await?;
+                        voice::handle(app, operator, adapter, &received).await?;
                     }
                     Inbound::Group(message) => {
-                        super::groups::handle(&app, &*adapter, message).await?
+                        super::groups::handle(app, adapter, message).await?
                     }
                     Inbound::Attachment(received) => {
-                        attachment::handle(&app, &operator, &*adapter, received).await?;
+                        attachment::handle(app, operator, adapter, received).await?;
                     }
                     Inbound::Widget(query) => {
                         let data = widget::answer(db, &query).await;
@@ -116,7 +149,7 @@ pub async fn listen(
                             };
                             let _ = adapter.answer_callback(&query.id, label).await;
                         } else {
-                            handle_callback(db, &*adapter, &query, || app.wake_queues()).await?;
+                            handle_callback(db, adapter, &query, || app.wake_queues()).await?;
                         }
                         continue;
                     }
@@ -131,7 +164,7 @@ pub async fn listen(
                             app.delivery_ready.notify_one();
                             continue;
                         }
-                        store::ingest_telegram_reaction(db, &operator, external_id, &user, message_id, &emoji).await?;
+                        store::ingest_telegram_reaction(db, operator, external_id, &user, message_id, &emoji).await?;
                     }
                 }
                 app.wake_queues();
@@ -139,12 +172,11 @@ pub async fn listen(
             Ok::<_, anyhow::Error>(next)
         }
         .await;
-        match result {
-            Ok(next) => offset = next,
-            Err(error) => {
-                tracing::warn!(channel=adapter.name(),reason=%error,"channel poll failed");
-                tokio::time::sleep(Duration::from_secs(3)).await;
-            }
+    match result {
+        Ok(next) => *offset = next,
+        Err(error) => {
+            tracing::warn!(channel=adapter.name(),reason=%error,"channel poll failed");
+            tokio::time::sleep(Duration::from_secs(3)).await;
         }
     }
 }
@@ -233,28 +265,25 @@ pub(super) async fn handle_callback(
     Ok(())
 }
 
-pub async fn outbox(app: Arc<crate::App>, adapter: Arc<dyn ChannelAdapter>) {
-    const DELIVERY_WORKERS: usize = 4;
-    let mut jobs = tokio::task::JoinSet::new();
-    loop {
-        while jobs.len() < DELIVERY_WORKERS {
-            let Ok(Some(item)) = store::claim_delivery(&app.db).await else {
-                break;
-            };
-            let app = Arc::clone(&app);
-            let adapter = Arc::clone(&adapter);
-            jobs.spawn(async move { deliver(&app, &*adapter, &item).await });
-        }
-        tokio::select! {
-            Some(result) = jobs.join_next(), if !jobs.is_empty() => {
-                if result.is_err() {
-                    tracing::warn!("an outbound delivery worker stopped unexpectedly");
-                }
-            },
-            _ = app.delivery_ready.notified(), if jobs.len() < DELIVERY_WORKERS => {},
-            _ = tokio::time::sleep(Duration::from_millis(500)), if jobs.len() < DELIVERY_WORKERS => {},
-        }
+const DELIVERY_WORKERS: usize = 4;
+
+async fn deliver_next(app: &crate::App, adapter: &dyn ChannelAdapter) {
+    if let Ok(Some(item)) = store::claim_delivery(&app.db).await {
+        deliver(app, adapter, &item).await;
+    } else {
+        let _ =
+            tokio::time::timeout(Duration::from_millis(500), app.delivery_ready.notified()).await;
     }
+}
+
+#[cfg(test)]
+pub async fn outbox(app: Arc<crate::App>, adapter: Arc<dyn ChannelAdapter>) {
+    futures::future::join_all((0..DELIVERY_WORKERS).map(|_| async {
+        loop {
+            deliver_next(&app, &*adapter).await;
+        }
+    }))
+    .await;
 }
 
 async fn deliver(app: &crate::App, adapter: &dyn ChannelAdapter, item: &store::Outbound) {
